@@ -250,7 +250,8 @@ fn exec_press(key: &str) -> ExecutionOutcome {
     }
     #[cfg(target_os = "windows")]
     {
-        let win_key = match key.to_ascii_lowercase().as_str() {
+        let lower = key.to_ascii_lowercase();
+        let win_key = match lower.as_str() {
             "return" | "enter" => "{ENTER}",
             "escape" | "esc" => "{ESC}",
             "tab" => "{TAB}",
