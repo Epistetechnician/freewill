@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/freewill-bridge"]
+resolver = "2"

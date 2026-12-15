@@ -1,0 +1,41 @@
+diff --git a/proc.go b/proc.go
+index 16e41fc..81d599a 100644
+--- a/proc.go
++++ b/proc.go
+@@ -363,7 +363,7 @@ func handleShutdownSignal(sig syscall.Signal) {
+ func stdinIsTTY() bool {
+ 	var termios [64]byte
+ 	_, _, errno := syscall.Syscall6(syscall.SYS_IOCTL, os.Stdin.Fd(),
+-		syscall.TCGETS, uintptr(unsafe.Pointer(&termios[0])), 0, 0, 0)
++		syscall.TIOCGETA, uintptr(unsafe.Pointer(&termios[0])), 0, 0, 0)
+ 	return errno == 0
+ }
+ 
+diff --git a/setup.go b/setup.go
+index 502cec4..579bc2f 100644
+--- a/setup.go
++++ b/setup.go
+@@ -30,20 +30,20 @@ func readSecret() string {
+ 		return readLine()
+ 	}
+ 	var old syscall.Termios
+-	_, _, errno := syscall.Syscall6(syscall.SYS_IOCTL, os.Stdin.Fd(), syscall.TCGETS,
++	_, _, errno := syscall.Syscall6(syscall.SYS_IOCTL, os.Stdin.Fd(), syscall.TIOCGETA,
+ 		uintptr(unsafe.Pointer(&old)), 0, 0, 0)
+ 	if errno != 0 {
+ 		return readLine()
+ 	}
+ 	hidden := old
+ 	hidden.Lflag &^= syscall.ECHO | syscall.ECHONL
+-	_, _, errno = syscall.Syscall6(syscall.SYS_IOCTL, os.Stdin.Fd(), syscall.TCSETS,
++	_, _, errno = syscall.Syscall6(syscall.SYS_IOCTL, os.Stdin.Fd(), syscall.TIOCSETA,
+ 		uintptr(unsafe.Pointer(&hidden)), 0, 0, 0)
+ 	if errno != 0 {
+ 		return readLine()
+ 	}
+ 	defer func() {
+-		_, _, _ = syscall.Syscall6(syscall.SYS_IOCTL, os.Stdin.Fd(), syscall.TCSETS,
++		_, _, _ = syscall.Syscall6(syscall.SYS_IOCTL, os.Stdin.Fd(), syscall.TIOCSETA,
+ 			uintptr(unsafe.Pointer(&old)), 0, 0, 0)
+ 		fmt.Println()
+ 	}()
