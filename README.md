@@ -30,6 +30,12 @@ make stack-tor
 
 # Option C: Bridge + FreefallApp against an existing OpenAI-compatible proxy on :8790
 FREEWILL_LLM_API_KEY="$OPENAI_API_KEY" make stack
+
+# Option D: Cross-platform Rust client (macOS / Linux / Windows)
+make agent
+
+# Zero-trust Abzu PQ-WASM receipt verifier (also live on GitHub Pages: https://epistetechnician.github.io/freewill/)
+make web
 ```
 
 ### Environment Variables
