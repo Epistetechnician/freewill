@@ -318,11 +318,26 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                             .iter()
                             .zip(plan_res.gated_actions.iter())
                         {
-                            if let Some(reply) = cmd.strip_prefix("say ") {
+                            let trimmed = cmd.trim().trim_matches('`').trim();
+                            let lower = trimmed.to_ascii_lowercase();
+                            if lower.starts_with("say ") {
+                                let reply = trimmed[4..].trim().trim_matches('"');
                                 let ev = make_envelope(
                                     "say",
                                     &session_id,
-                                    serde_json::json!({ "text": reply.trim().trim_matches('"') }),
+                                    serde_json::json!({ "text": reply }),
+                                );
+                                let _ = socket.send(Message::Text(ev.into())).await;
+                                continue;
+                            }
+                            let is_os_cmd = ["click", "type", "press", "scroll", "move", "wait"]
+                                .iter()
+                                .any(|k| lower.starts_with(k));
+                            if !is_os_cmd {
+                                let ev = make_envelope(
+                                    "say",
+                                    &session_id,
+                                    serde_json::json!({ "text": trimmed }),
                                 );
                                 let _ = socket.send(Message::Text(ev.into())).await;
                                 continue;

@@ -88,7 +88,14 @@ const PRIVILEGED_CMD_PATTERNS: &[&str] = &[
 
 #[must_use]
 pub fn classify_action(action: &ProposedAction) -> ActionTier {
-    let cmd_lower = action.command.trim().to_ascii_lowercase();
+    let cmd_lower = action
+        .command
+        .trim()
+        .trim_matches('`')
+        .to_ascii_lowercase();
+    if cmd_lower.starts_with("say ") || cmd_lower == "say" {
+        return ActionTier::Navigation;
+    }
     let app_lower = action
         .target_app
         .as_deref()
