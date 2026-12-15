@@ -30,6 +30,7 @@ struct AppState {
     llm_base_url: String,
     llm_api_key: String,
     abzu_broker_url: String,
+    recent_receipts: Arc<tokio::sync::RwLock<Vec<serde_json::Value>>>,
 }
 
 #[derive(Serialize)]
@@ -98,21 +99,43 @@ async fn healthz(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
 }
 
 async fn journal_to_abzu(state: &AppState, action: &ProposedAction, receipt: &GateReceipt) {
+    let ts_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     let payload = serde_json::json!({
         "source": "freewill-bridge",
+        "ts_ms": ts_ms,
         "command": action.command,
         "target_app": action.target_app,
         "taint": receipt.taint,
         "verdict": receipt.verdict,
         "action_tier": receipt.action_tier,
+        "reason": receipt.reason,
         "receipt_blake3": receipt.receipt_blake3,
     });
+    {
+        let mut log = state.recent_receipts.write().await;
+        log.push(payload.clone());
+        if log.len() > 100 {
+            let drain = log.len() - 100;
+            log.drain(..drain);
+        }
+    }
     let _ = state
         .http
         .post(format!("{}/api/ingest", state.abzu_broker_url))
         .json(&payload)
         .send()
         .await;
+}
+
+async fn list_receipts(State(state): State<Arc<AppState>>) -> impl axum::response::IntoResponse {
+    let log = state.recent_receipts.read().await.clone();
+    (
+        [(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+        Json(serde_json::json!({ "receipts": log })),
+    )
 }
 
 async fn gate_action(
@@ -709,11 +732,13 @@ async fn main() {
         llm_base_url: llm_base_url.trim_end_matches('/').to_string(),
         llm_api_key,
         abzu_broker_url: abzu_broker_url.trim_end_matches('/').to_string(),
+        recent_receipts: Arc::new(tokio::sync::RwLock::new(Vec::new())),
     });
 
     let app = Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/session", get(ws_session))
+        .route("/v1/receipts", get(list_receipts))
         .route("/v1/action/gate", post(gate_action))
         .route("/v1/screen/plan", post(plan_and_gate))
         .with_state(state);

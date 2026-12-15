@@ -1,4 +1,4 @@
-.PHONY: build test lint run app stack stack-ollama stack-tor
+.PHONY: build test lint run app stack stack-ollama stack-tor web
 
 build:
 	cargo build --release
@@ -48,3 +48,7 @@ stack-tor: build
 	BRIDGE_PID=$$!; \
 	sleep 0.4; \
 	cd app && swift run FreefallApp
+
+web:
+	@echo "Serving Freewill PQ-WASM verifier at http://127.0.0.1:7439"
+	python3 -m http.server 7439 --bind 127.0.0.1 --directory web
