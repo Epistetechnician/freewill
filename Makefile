@@ -1,4 +1,4 @@
-.PHONY: build test lint run app stack stack-ollama stack-tor web
+.PHONY: build test lint run app agent stack stack-ollama stack-tor web
 
 build:
 	cargo build --release
@@ -52,3 +52,6 @@ stack-tor: build
 web:
 	@echo "Serving Freewill PQ-WASM verifier at http://127.0.0.1:7439"
 	python3 -m http.server 7439 --bind 127.0.0.1 --directory web
+
+agent:
+	cargo run --release -p freewill-agent
