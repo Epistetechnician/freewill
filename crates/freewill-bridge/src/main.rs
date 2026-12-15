@@ -280,83 +280,127 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
             }
-            "task.text" => {
+            "input.text.append" | "task.text" => {
                 let prompt = data
                     .get("text")
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
+                let task_id = format!("task-{}", MSG_SEQ.fetch_add(1, Ordering::Relaxed));
+                let _ = socket
+                    .send(Message::Text(
+                        make_envelope(
+                            "task.updated",
+                            &session_id,
+                            serde_json::json!({
+                                "task_id": task_id,
+                                "state": "running",
+                                "title": prompt,
+                                "origin": "user",
+                            }),
+                        )
+                        .into(),
+                    ))
+                    .await;
                 let model = std::env::var("FREEWILL_MODEL")
-                    .unwrap_or_else(|_| "freewill-planner".to_string());
+                    .unwrap_or_else(|_| "gpt-4o-mini".to_string());
                 let plan_req = PlanRequest {
                     model,
-                    prompt,
+                    prompt: prompt.clone(),
                     target_app: frontmost_app.clone(),
                     taint: TaintLevel::UntrustedScreen,
                     screen_jpeg_b64: latest_screen_jpeg_b64.clone(),
                 };
-                if let Ok(Json(plan_res)) = plan_and_gate(State(state.clone()), Json(plan_req)).await
-                {
-                    for (cmd, receipt) in plan_res
-                        .raw_commands
-                        .iter()
-                        .zip(plan_res.gated_actions.iter())
-                    {
-                        match receipt.verdict {
-                            GateVerdict::Allow => {
-                                let ev = make_envelope(
-                                    "computer.input",
-                                    &session_id,
-                                    serde_json::json!({
-                                        "line": cmd,
-                                        "receipt_blake3": receipt.receipt_blake3,
-                                    }),
-                                );
-                                let _ = socket.send(Message::Text(ev.into())).await;
-                            }
-                            GateVerdict::RequireCiba => {
-                                let ciba_id = format!(
-                                    "ciba-{}",
-                                    MSG_SEQ.fetch_add(1, Ordering::Relaxed)
-                                );
-                                pending_ciba.insert(
-                                    ciba_id.clone(),
-                                    (cmd.clone(), receipt.receipt_blake3.clone()),
-                                );
-                                let ev = make_envelope(
-                                    "confirm.request",
-                                    &session_id,
-                                    serde_json::json!({
-                                        "id": ciba_id,
-                                        "line": cmd,
-                                        "reason": receipt.reason,
-                                        "receipt_blake3": receipt.receipt_blake3,
-                                    }),
-                                );
-                                let _ = socket.send(Message::Text(ev.into())).await;
-                            }
-                            GateVerdict::Deny => {
-                                let ev = make_envelope(
-                                    "say",
-                                    &session_id,
-                                    serde_json::json!({
-                                        "text": format!(
-                                            "Blocked by Freewill IFC ({}): {}",
-                                            &receipt.receipt_blake3[..12],
-                                            receipt.reason
-                                        ),
-                                    }),
-                                );
-                                let _ = socket.send(Message::Text(ev.into())).await;
+                match plan_and_gate(State(state.clone()), Json(plan_req)).await {
+                    Ok(Json(plan_res)) => {
+                        for (cmd, receipt) in plan_res
+                            .raw_commands
+                            .iter()
+                            .zip(plan_res.gated_actions.iter())
+                        {
+                            match receipt.verdict {
+                                GateVerdict::Allow => {
+                                    let ev = make_envelope(
+                                        "say",
+                                        &session_id,
+                                        serde_json::json!({
+                                            "text": format!(
+                                                "ALLOW [{}]: {} (blake3:{})",
+                                                format!("{:?}", receipt.action_tier).to_lowercase(),
+                                                cmd,
+                                                &receipt.receipt_blake3[..12]
+                                            ),
+                                        }),
+                                    );
+                                    let _ = socket.send(Message::Text(ev.into())).await;
+                                }
+                                GateVerdict::RequireCiba => {
+                                    let ciba_id = format!(
+                                        "ciba-{}",
+                                        MSG_SEQ.fetch_add(1, Ordering::Relaxed)
+                                    );
+                                    pending_ciba.insert(
+                                        ciba_id.clone(),
+                                        (cmd.clone(), receipt.receipt_blake3.clone()),
+                                    );
+                                    let ev = make_envelope(
+                                        "confirm.request",
+                                        &session_id,
+                                        serde_json::json!({
+                                            "confirm_id": ciba_id,
+                                            "cmd_id": ciba_id,
+                                            "summary": format!("{cmd} ({})", receipt.reason),
+                                            "countdown_s": 15.0,
+                                        }),
+                                    );
+                                    let _ = socket.send(Message::Text(ev.into())).await;
+                                }
+                                GateVerdict::Deny => {
+                                    let ev = make_envelope(
+                                        "say",
+                                        &session_id,
+                                        serde_json::json!({
+                                            "text": format!(
+                                                "Blocked by Freewill IFC ({}): {}",
+                                                &receipt.receipt_blake3[..12],
+                                                receipt.reason
+                                            ),
+                                        }),
+                                    );
+                                    let _ = socket.send(Message::Text(ev.into())).await;
+                                }
                             }
                         }
                     }
+                    Err((_, err)) => {
+                        let ev = make_envelope(
+                            "say",
+                            &session_id,
+                            serde_json::json!({
+                                "text": format!("Planner error (check lunarproxy/LLM): {err}"),
+                            }),
+                        );
+                        let _ = socket.send(Message::Text(ev.into())).await;
+                    }
                 }
-                let done = make_envelope("task.done", &session_id, serde_json::json!({}));
+                let done = make_envelope(
+                    "task.updated",
+                    &session_id,
+                    serde_json::json!({
+                        "task_id": task_id,
+                        "state": "done",
+                        "title": prompt,
+                        "origin": "user",
+                    }),
+                );
                 let _ = socket.send(Message::Text(done.into())).await;
             }
-            "confirm.response" => {
-                let ciba_id = data.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            "confirm.reply" | "confirm.response" => {
+                let ciba_id = data
+                    .get("confirm_id")
+                    .or_else(|| data.get("id"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let approved = data
                     .get("approved")
                     .and_then(|v| v.as_bool())
@@ -375,18 +419,19 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                         }))
                         .send()
                         .await;
-                    if approved {
-                        let ev = make_envelope(
-                            "computer.input",
-                            &session_id,
-                            serde_json::json!({
-                                "line": cmd,
-                                "receipt_blake3": receipt_blake3,
-                                "ciba_id": ciba_id,
-                            }),
-                        );
-                        let _ = socket.send(Message::Text(ev.into())).await;
-                    }
+                    let ev = make_envelope(
+                        "say",
+                        &session_id,
+                        serde_json::json!({
+                            "text": format!(
+                                "CIBA {}: {} (blake3:{})",
+                                if approved { "APPROVED" } else { "DENIED" },
+                                cmd,
+                                &receipt_blake3[..12]
+                            ),
+                        }),
+                    );
+                    let _ = socket.send(Message::Text(ev.into())).await;
                 }
             }
             _ => {}
