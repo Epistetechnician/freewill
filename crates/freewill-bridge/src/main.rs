@@ -131,7 +131,7 @@ async fn plan_and_gate(
         "messages": [
             {
                 "role": "system",
-                "content": "Respond with one macOS Freefall command per line (click, type, press, scroll)."
+                "content": "Respond with one macOS Freefall command per line: use `say <text>` for conversation or questions, and `click`, `type`, `press`, or `scroll` only when the user asks to act on screen."
             },
             {
                 "role": "user",
@@ -318,6 +318,15 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                             .iter()
                             .zip(plan_res.gated_actions.iter())
                         {
+                            if let Some(reply) = cmd.strip_prefix("say ") {
+                                let ev = make_envelope(
+                                    "say",
+                                    &session_id,
+                                    serde_json::json!({ "text": reply.trim().trim_matches('"') }),
+                                );
+                                let _ = socket.send(Message::Text(ev.into())).await;
+                                continue;
+                            }
                             match receipt.verdict {
                                 GateVerdict::Allow => {
                                     let ev = make_envelope(
