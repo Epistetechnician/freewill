@@ -302,11 +302,62 @@ async fn transcribe_audio(state: &AppState, pcm: &[u8]) -> Result<String, String
         .to_string())
 }
 
+fn format_ax_summary(data: &serde_json::Value) -> Option<String> {
+    if data.get("unchanged").and_then(|v| v.as_bool()) == Some(true) {
+        return None;
+    }
+    let elements = data.get("elements").and_then(|v| v.as_array())?;
+    let frame_w = data
+        .get("frame")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first())
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1440.0)
+        .max(1.0);
+    let frame_h = data
+        .get("frame")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.get(1))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(900.0)
+        .max(1.0);
+    let mut lines = Vec::new();
+    for el in elements.iter().take(40) {
+        let role = el.get("role").and_then(|v| v.as_str()).unwrap_or("el");
+        let title = el
+            .get("title")
+            .and_then(|v| v.as_str())
+            .or_else(|| el.get("label").and_then(|v| v.as_str()))
+            .unwrap_or("")
+            .trim();
+        let coords = el
+            .get("rect")
+            .and_then(|v| v.as_array())
+            .filter(|r| r.len() >= 4)
+            .map(|r| {
+                let x = r[0].as_f64().unwrap_or(0.0) + r[2].as_f64().unwrap_or(0.0) / 2.0;
+                let y = r[1].as_f64().unwrap_or(0.0) + r[3].as_f64().unwrap_or(0.0) / 2.0;
+                format!(" @({:.2},{:.2})", (x / frame_w).clamp(0.0, 1.0), (y / frame_h).clamp(0.0, 1.0))
+            })
+            .unwrap_or_default();
+        if !title.is_empty() || !coords.is_empty() {
+            lines.push(format!("- {role} \"{title}\"{coords}"));
+        }
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
+    }
+}
+
 async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
     let session_id = format!("fw-sess-{}", MSG_SEQ.fetch_add(1, Ordering::Relaxed));
     let mut mode = "dry-run".to_string();
     let mut frontmost_app: Option<String> = None;
     let mut latest_screen_jpeg_b64: Option<String> = None;
+    let mut latest_ax_summary: Option<String> = None;
+    let mut recent_history: Vec<String> = Vec::new();
     let mut audio_pcm_buf: Vec<u8> = Vec::new();
     let mut pending_ciba: HashMap<String, (String, String)> = HashMap::new();
 
@@ -356,6 +407,27 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
             }
+            "ax.elements" => {
+                if let Some(summary) = format_ax_summary(&data) {
+                    latest_ax_summary = Some(summary);
+                }
+            }
+            "computer.command.results" => {
+                if let Some(results) = data.get("results").and_then(|v| v.as_array()) {
+                    for r in results {
+                        let ok = r.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let id = r.get("cmd_id").and_then(|v| v.as_str()).unwrap_or("cmd");
+                        recent_history.push(format!(
+                            "result {id}: {}",
+                            if ok { "ok" } else { "failed" }
+                        ));
+                    }
+                    if recent_history.len() > 12 {
+                        let drain = recent_history.len() - 12;
+                        recent_history.drain(..drain);
+                    }
+                }
+            }
             "input.text.append" | "task.text" | "input.audio.end" => {
                 let prompt = if ev_type == "input.audio.end" {
                     let pcm = std::mem::take(&mut audio_pcm_buf);
@@ -404,13 +476,31 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                     .await;
                 let model = std::env::var("FREEWILL_MODEL")
                     .unwrap_or_else(|_| "gpt-4o-mini".to_string());
+                let mut enriched_prompt = prompt.clone();
+                if let Some(app) = &frontmost_app {
+                    enriched_prompt.push_str(&format!("\nFrontmost app: {app}"));
+                }
+                if let Some(ax) = &latest_ax_summary {
+                    enriched_prompt.push_str(&format!("\nVisible UI elements:\n{ax}"));
+                }
+                if !recent_history.is_empty() {
+                    enriched_prompt.push_str(&format!(
+                        "\nRecent actions:\n{}",
+                        recent_history.join("\n")
+                    ));
+                }
                 let plan_req = PlanRequest {
                     model,
-                    prompt: prompt.clone(),
+                    prompt: enriched_prompt,
                     target_app: frontmost_app.clone(),
                     taint: TaintLevel::UntrustedScreen,
                     screen_jpeg_b64: latest_screen_jpeg_b64.clone(),
                 };
+                recent_history.push(format!("user: {prompt}"));
+                if recent_history.len() > 12 {
+                    let drain = recent_history.len() - 12;
+                    recent_history.drain(..drain);
+                }
                 match plan_and_gate(State(state.clone()), Json(plan_req)).await {
                     Ok(Json(plan_res)) => {
                         for (cmd, receipt) in plan_res
@@ -546,6 +636,24 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                         }))
                         .send()
                         .await;
+                    if approved {
+                        let cmd_id = format!(
+                            "cmd-{}",
+                            MSG_SEQ.fetch_add(1, Ordering::Relaxed)
+                        );
+                        let exec_ev = make_envelope(
+                            "computer.commands",
+                            &session_id,
+                            serde_json::json!({
+                                "cmds": [{
+                                    "cmd_id": cmd_id,
+                                    "line": cmd,
+                                    "mode": mode,
+                                }]
+                            }),
+                        );
+                        let _ = socket.send(Message::Text(exec_ev.into())).await;
+                    }
                     let ev = make_envelope(
                         "say",
                         &session_id,
