@@ -29,9 +29,18 @@
     <div class="row">
       <span id="wasmStatus" class="pill">Loading abzu_wasm.wasm...</span>
       <button id="btnDemo">Verify Sample Prompt-Injection Block</button>
+      <button id="btnVppDemo" class="secondary">Simulate VPP Model Downgrade</button>
       <button id="btnFetch" class="secondary">Fetch Live Bridge Receipts (:7435)</button>
     </div>
     <pre id="caps">Initializing WASM...</pre>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <strong>VPP Closed-API Integrity (Censored Top-K Supermartingale)</strong>
+      <span id="vppBadge" class="pill">IDLE</span>
+    </div>
+    <pre id="vppBox">Click "Simulate VPP Model Downgrade" or fetch live bridge receipts (:7435/v1/receipts) to inspect the anytime-valid e-process &amp; Merkle Sum Tree root.</pre>
   </div>
 
   <div class="card">
@@ -168,10 +177,45 @@
       });
     });
 
+    const vppBadge = document.getElementById("vppBadge");
+    const vppBox = document.getElementById("vppBox");
+
+    function renderVpp(vpp) {
+      if (!vpp) return;
+      const alert = vpp.status === "alert_downgrade" || (vpp.e_value >= (vpp.alert_threshold || 20));
+      vppBadge.textContent = alert ? "VPP-DOWNGRADE-ALERT" : (vpp.status === "idle" ? "IDLE" : "VPP-FRONTIER-OK");
+      vppBadge.className = "pill " + (alert ? "bad" : (vpp.status === "idle" ? "" : "ok"));
+      vppBox.textContent = JSON.stringify(vpp, null, 2);
+    }
+
+    document.getElementById("btnVppDemo").addEventListener("click", () => {
+      // Exact censored top-K tail lower bound: NLL_lb = -ln(min(q_(K), 1 - sum q_(j)))
+      const q = [0.70, 0.299];
+      const residual = Math.max(1 - q.reduce((a, b) => a + b, 0), 1e-12);
+      const tailUb = Math.min(Math.min(...q), residual);
+      const nllLb = Math.min(12, Math.max(0, -Math.log(tailUb)));
+      const lambda = 0.15, mu0 = 1.8, pen = (lambda * lambda * 144) / 8;
+      let logE = 0;
+      for (let i = 0; i < 16; i++) logE += lambda * (nllLb - mu0) - pen;
+      const eVal = Math.exp(Math.min(50, logE));
+      renderVpp({
+        mode: "browser-simulation (censored top-K tail supermartingale)",
+        tokens_audited: 16,
+        censored_tokens: 16,
+        tail_prob_upper_bound: Number(tailUb.toFixed(6)),
+        mean_nll_lb: Number(nllLb.toFixed(4)),
+        baseline_nll: mu0,
+        e_value: Number(eVal.toFixed(2)),
+        alert_threshold: 20.0,
+        status: eVal >= 20.0 ? "alert_downgrade" : "ok",
+      });
+    });
+
     document.getElementById("btnFetch").addEventListener("click", async () => {
       try {
         const res = await fetch("http://127.0.0.1:7435/v1/receipts");
         const data = await res.json();
+        renderVpp(data.vpp);
         receiptsEl.innerHTML = "";
         if (!data.receipts || data.receipts.length === 0) {
           receiptsEl.innerHTML = '<p class="sub">No receipts recorded yet on :7435. Run a command in FreefallApp first.</p>';

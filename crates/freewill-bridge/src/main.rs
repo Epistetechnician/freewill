@@ -2,6 +2,7 @@
 
 mod policy;
 mod redact;
+mod vpp;
 
 use axum::{
     extract::{
@@ -31,6 +32,7 @@ struct AppState {
     llm_api_key: String,
     abzu_broker_url: String,
     recent_receipts: Arc<tokio::sync::RwLock<Vec<serde_json::Value>>>,
+    vpp: Arc<tokio::sync::Mutex<vpp::VppAuditor>>,
 }
 
 #[derive(Serialize)]
@@ -132,9 +134,18 @@ async fn journal_to_abzu(state: &AppState, action: &ProposedAction, receipt: &Ga
 
 async fn list_receipts(State(state): State<Arc<AppState>>) -> impl axum::response::IntoResponse {
     let log = state.recent_receipts.read().await.clone();
+    let vpp_snap = state.vpp.lock().await.snapshot();
     (
         [(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
-        Json(serde_json::json!({ "receipts": log })),
+        Json(serde_json::json!({ "receipts": log, "vpp": vpp_snap })),
+    )
+}
+
+async fn get_vpp_status(State(state): State<Arc<AppState>>) -> impl axum::response::IntoResponse {
+    let snap = state.vpp.lock().await.snapshot();
+    (
+        [(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+        Json(snap),
     )
 }
 
@@ -174,7 +185,10 @@ async fn plan_and_gate(
         _ => serde_json::json!(redacted_prompt),
     };
 
-    let body = serde_json::json!({
+    let vpp_enabled = std::env::var("FREEWILL_VPP_AUDIT")
+        .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+        .unwrap_or(true);
+    let mut body = serde_json::json!({
         "model": req.model,
         "stream": false,
         "messages": [
@@ -188,19 +202,34 @@ async fn plan_and_gate(
             }
         ]
     });
-
-    let mut builder = state
-        .http
-        .post(format!("{}/chat/completions", state.llm_base_url))
-        .json(&body);
-    if !state.llm_api_key.is_empty() {
-        builder = builder.bearer_auth(&state.llm_api_key);
+    if vpp_enabled {
+        body["logprobs"] = serde_json::json!(true);
+        body["top_logprobs"] = serde_json::json!(5);
     }
 
-    let resp = builder
-        .send()
+    let send_chat = |payload_body: &serde_json::Value| {
+        let mut builder = state
+            .http
+            .post(format!("{}/chat/completions", state.llm_base_url))
+            .json(payload_body);
+        if !state.llm_api_key.is_empty() {
+            builder = builder.bearer_auth(&state.llm_api_key);
+        }
+        builder.send()
+    };
+
+    let mut resp = send_chat(&body)
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("LLM proxy error: {e}")))?;
+    if vpp_enabled && resp.status() == StatusCode::BAD_REQUEST {
+        if let Some(obj) = body.as_object_mut() {
+            obj.remove("logprobs");
+            obj.remove("top_logprobs");
+        }
+        resp = send_chat(&body)
+            .await
+            .map_err(|e| (StatusCode::BAD_GATEWAY, format!("LLM proxy error: {e}")))?;
+    }
     if !resp.status().is_success() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
@@ -214,6 +243,20 @@ async fn plan_and_gate(
         .json()
         .await
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Invalid JSON: {e}")))?;
+
+    if let Some(lp_arr) = payload["choices"][0]["logprobs"]["content"].as_array() {
+        let mut auditor = state.vpp.lock().await;
+        if let Some(snap) = auditor.ingest_openai_logprobs(lp_arr) {
+            info!(
+                "VPP audit: tokens={} mean_nll_lb={:.3} e_value={:.3} status={} root={}",
+                snap.tokens_audited,
+                snap.mean_nll_lb,
+                snap.e_value,
+                snap.status,
+                &snap.merkle_sum_root[..12]
+            );
+        }
+    }
 
     let content = payload["choices"][0]["message"]["content"]
         .as_str()
@@ -733,12 +776,14 @@ async fn main() {
         llm_api_key,
         abzu_broker_url: abzu_broker_url.trim_end_matches('/').to_string(),
         recent_receipts: Arc::new(tokio::sync::RwLock::new(Vec::new())),
+        vpp: Arc::new(tokio::sync::Mutex::new(vpp::VppAuditor::default())),
     });
 
     let app = Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/session", get(ws_session))
         .route("/v1/receipts", get(list_receipts))
+        .route("/v1/vpp", get(get_vpp_status))
         .route("/v1/action/gate", post(gate_action))
         .route("/v1/screen/plan", post(plan_and_gate))
         .with_state(state);
