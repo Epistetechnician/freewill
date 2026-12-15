@@ -39,6 +39,8 @@ struct HealthResponse {
     llm_base_url: String,
     abzu_broker_url: String,
     abzu_broker_reachable: bool,
+    abzu_pqai_floor: Option<String>,
+    pixel_policy: String,
 }
 
 #[derive(Deserialize)]
@@ -65,13 +67,24 @@ struct PlanResponse {
 }
 
 async fn healthz(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
-    let broker_ok = state
+    let broker_resp = state
         .http
         .get(format!("{}/api/health", state.abzu_broker_url))
         .send()
         .await
-        .map(|r| r.status().is_success())
-        .unwrap_or(false);
+        .ok();
+    let (broker_ok, pqai_floor) = match broker_resp {
+        Some(r) if r.status().is_success() => {
+            let floor = r
+                .json::<serde_json::Value>()
+                .await
+                .ok()
+                .and_then(|j| j.get("pqai_floor").and_then(|v| v.as_str()).map(String::from));
+            (true, floor)
+        }
+        _ => (false, None),
+    };
+    let pixel_policy = std::env::var("FREEWILL_SEND_PIXELS").unwrap_or_else(|_| "0".to_string());
 
     Json(HealthResponse {
         ok: true,
@@ -79,6 +92,8 @@ async fn healthz(State(state): State<Arc<AppState>>) -> Json<HealthResponse> {
         llm_base_url: state.llm_base_url.clone(),
         abzu_broker_url: state.abzu_broker_url.clone(),
         abzu_broker_reachable: broker_ok,
+        abzu_pqai_floor: pqai_floor,
+        pixel_policy,
     })
 }
 
@@ -118,11 +133,15 @@ async fn plan_and_gate(
     State(state): State<Arc<AppState>>,
     Json(req): Json<PlanRequest>,
 ) -> Result<Json<PlanResponse>, (StatusCode, String)> {
-    let mut redactor = redact::RedactionMap::default();
+    let mut redactor = redact::RedactionMap::with_local_env();
     let redacted_prompt = redactor.redact(&req.prompt);
-    let send_pixels = std::env::var("FREEWILL_SEND_PIXELS")
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
+    let pixel_mode = std::env::var("FREEWILL_SEND_PIXELS").unwrap_or_else(|_| "0".to_string());
+    let has_ax_tree = req.prompt.contains("Visible UI elements:");
+    let send_pixels = match pixel_mode.to_ascii_lowercase().as_str() {
+        "1" | "true" => true,
+        "auto" => !has_ax_tree,
+        _ => false,
+    };
 
     let user_content = match (&req.screen_jpeg_b64, send_pixels) {
         (Some(b64), true) if !b64.is_empty() => serde_json::json!([
