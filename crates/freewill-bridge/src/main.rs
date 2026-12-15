@@ -224,13 +224,75 @@ async fn ws_session(
 }
 
 /// Parse Freefall v1 `x-media` binary frame (`>BdI`, 13-byte header).
-/// Returns the JPEG payload slice when `kind == 1` (`screen_frame`).
-fn parse_screen_jpeg(frame: &[u8]) -> Option<&[u8]> {
-    if frame.len() > 13 && frame[0] == 1 {
-        Some(&frame[13..])
+/// Returns `(kind, payload)` where `kind == 1` is JPEG screen frame and `kind == 2` is PCM16 24 kHz mono audio.
+fn parse_x_media(frame: &[u8]) -> Option<(u8, &[u8])> {
+    if frame.len() > 13 {
+        Some((frame[0], &frame[13..]))
     } else {
         None
     }
+}
+
+#[cfg(test)]
+fn parse_screen_jpeg(frame: &[u8]) -> Option<&[u8]> {
+    match parse_x_media(frame) {
+        Some((1, payload)) => Some(payload),
+        _ => None,
+    }
+}
+
+fn pcm16_24k_to_wav(pcm: &[u8]) -> Vec<u8> {
+    let data_len = pcm.len() as u32;
+    let riff_len = 36u32.saturating_add(data_len);
+    let mut wav = Vec::with_capacity(44 + pcm.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&riff_len.to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes()); // PCM chunk size
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM format
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&24_000u32.to_le_bytes()); // 24 kHz
+    wav.extend_from_slice(&(24_000u32 * 2).to_le_bytes()); // byte rate
+    wav.extend_from_slice(&2u16.to_le_bytes()); // block align
+    wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.extend_from_slice(pcm);
+    wav
+}
+
+async fn transcribe_audio(state: &AppState, pcm: &[u8]) -> Result<String, String> {
+    if pcm.is_empty() {
+        return Err("no audio recorded".to_string());
+    }
+    let wav = pcm16_24k_to_wav(pcm);
+    let part = reqwest::multipart::Part::bytes(wav)
+        .file_name("audio.wav")
+        .mime_str("audio/wav")
+        .map_err(|e| e.to_string())?;
+    let form = reqwest::multipart::Form::new()
+        .text("model", "whisper-1")
+        .part("file", part);
+    let mut req = state
+        .http
+        .post(format!("{}/audio/transcriptions", state.llm_base_url))
+        .multipart(form);
+    if !state.llm_api_key.is_empty() {
+        req = req.bearer_auth(&state.llm_api_key);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("STT returned {status}: {body}"));
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(json
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string())
 }
 
 async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
@@ -238,15 +300,22 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
     let mut mode = "dry-run".to_string();
     let mut frontmost_app: Option<String> = None;
     let mut latest_screen_jpeg_b64: Option<String> = None;
+    let mut audio_pcm_buf: Vec<u8> = Vec::new();
     let mut pending_ciba: HashMap<String, (String, String)> = HashMap::new();
 
     while let Some(Ok(msg)) = socket.recv().await {
         let text = match msg {
             Message::Text(t) => t,
             Message::Binary(bytes) => {
-                if let Some(jpeg) = parse_screen_jpeg(&bytes) {
-                    latest_screen_jpeg_b64 =
-                        Some(base64::engine::general_purpose::STANDARD.encode(jpeg));
+                match parse_x_media(&bytes) {
+                    Some((1, jpeg)) => {
+                        latest_screen_jpeg_b64 =
+                            Some(base64::engine::general_purpose::STANDARD.encode(jpeg));
+                    }
+                    Some((2, pcm)) => {
+                        audio_pcm_buf.extend_from_slice(pcm);
+                    }
+                    _ => {}
                 }
                 continue;
             }
@@ -280,12 +349,36 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                     .and_then(|v| v.as_str())
                     .map(|s| s.to_string());
             }
-            "input.text.append" | "task.text" => {
-                let prompt = data
-                    .get("text")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
+            "input.text.append" | "task.text" | "input.audio.end" => {
+                let prompt = if ev_type == "input.audio.end" {
+                    let pcm = std::mem::take(&mut audio_pcm_buf);
+                    match transcribe_audio(&state, &pcm).await {
+                        Ok(t) if !t.is_empty() => t,
+                        Ok(_) => {
+                            let ev = make_envelope(
+                                "say",
+                                &session_id,
+                                serde_json::json!({ "text": "Didn't catch any speech." }),
+                            );
+                            let _ = socket.send(Message::Text(ev.into())).await;
+                            continue;
+                        }
+                        Err(e) => {
+                            let ev = make_envelope(
+                                "say",
+                                &session_id,
+                                serde_json::json!({ "text": format!("Voice STT error: {e}") }),
+                            );
+                            let _ = socket.send(Message::Text(ev.into())).await;
+                            continue;
+                        }
+                    }
+                } else {
+                    data.get("text")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                };
                 let task_id = format!("task-{}", MSG_SEQ.fetch_add(1, Ordering::Relaxed));
                 let _ = socket
                     .send(Message::Text(
