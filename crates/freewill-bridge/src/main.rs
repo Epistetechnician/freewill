@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod policy;
+mod redact;
 
 use axum::{
     extract::{
@@ -117,12 +118,18 @@ async fn plan_and_gate(
     State(state): State<Arc<AppState>>,
     Json(req): Json<PlanRequest>,
 ) -> Result<Json<PlanResponse>, (StatusCode, String)> {
-    let user_content = match &req.screen_jpeg_b64 {
-        Some(b64) if !b64.is_empty() => serde_json::json!([
-            { "type": "text", "text": req.prompt },
+    let mut redactor = redact::RedactionMap::default();
+    let redacted_prompt = redactor.redact(&req.prompt);
+    let send_pixels = std::env::var("FREEWILL_SEND_PIXELS")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    let user_content = match (&req.screen_jpeg_b64, send_pixels) {
+        (Some(b64), true) if !b64.is_empty() => serde_json::json!([
+            { "type": "text", "text": redacted_prompt },
             { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{b64}") } }
         ]),
-        _ => serde_json::json!(req.prompt),
+        _ => serde_json::json!(redacted_prompt),
     };
 
     let body = serde_json::json!({
@@ -173,7 +180,7 @@ async fn plan_and_gate(
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
-        .map(ToString::to_string)
+        .map(|l| redactor.restore(l))
         .collect();
 
     let gated_actions: Vec<GateReceipt> = raw_commands
@@ -437,16 +444,19 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                             }
                             match receipt.verdict {
                                 GateVerdict::Allow => {
+                                    let cmd_id = format!(
+                                        "cmd-{}",
+                                        MSG_SEQ.fetch_add(1, Ordering::Relaxed)
+                                    );
                                     let ev = make_envelope(
-                                        "say",
+                                        "computer.commands",
                                         &session_id,
                                         serde_json::json!({
-                                            "text": format!(
-                                                "ALLOW [{}]: {} (blake3:{})",
-                                                format!("{:?}", receipt.action_tier).to_lowercase(),
-                                                cmd,
-                                                &receipt.receipt_blake3[..12]
-                                            ),
+                                            "cmds": [{
+                                                "cmd_id": cmd_id,
+                                                "line": trimmed,
+                                                "mode": mode,
+                                            }]
                                         }),
                                     );
                                     let _ = socket.send(Message::Text(ev.into())).await;
