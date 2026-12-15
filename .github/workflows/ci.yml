@@ -1,0 +1,64 @@
+name: CI (macOS / Linux / Windows)
+
+on:
+  push:
+    branches: ["master"]
+  pull_request:
+    branches: ["master"]
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Run workspace tests
+        run: cargo test --workspace
+      - name: Run workspace clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  wasm-verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify abzu_wasm.wasm Dual-Lattice IFC & XMSS-16 WOTS
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { loadEdgeWasm, randomBytesHex } from "./web/abzu-edge-pq/index.mjs";
+            const wasm = await loadEdgeWasm(fs.readFileSync("./web/abzu-edge-pq/abzu_wasm.wasm"));
+            const secret = randomBytesHex(32);
+            const s1 = wasm.sealHotFrame({
+              epoch_root_secret_hex: secret, tier: "HashPqai", epoch_id: 1, next_tx_seq: 1,
+              prev_chain_bind_hex: "00".repeat(8),
+              taint: { integrity: "Untrusted", confidentiality: "Internal", origins: ["com.apple.Safari"], declassified_bits: 0 },
+              effect: "Pure", plaintext_hex: "7363726f6c6c"
+            });
+            const v1 = wasm.verifyHotFrame({
+              epoch_root_secret_hex: secret, floor: "HashPqai", expected_epoch: 1, last_seq: 0,
+              prev_chain_bind_hex: "00".repeat(8), frame_hex: s1.report.frame_hex,
+              max_integrity: "Declassified", sink_confidentiality: "Internal"
+            });
+            const s2 = wasm.sealHotFrame({
+              epoch_root_secret_hex: secret, tier: "HashPqai", epoch_id: 1, next_tx_seq: 1,
+              prev_chain_bind_hex: "00".repeat(8),
+              taint: { integrity: "Untrusted", confidentiality: "Internal", origins: ["com.apple.Terminal"], declassified_bits: 0 },
+              effect: "Irrev", plaintext_hex: "6375726c"
+            });
+            const v2 = wasm.verifyHotFrame({
+              epoch_root_secret_hex: secret, floor: "HashPqai", expected_epoch: 1, last_seq: 0,
+              prev_chain_bind_hex: "00".repeat(8), frame_hex: s2.report.frame_hex,
+              max_integrity: "Declassified", sink_confidentiality: "Internal"
+            });
+            if (!v1.ok || v1.badge !== "WASMV-OK" || v2.ok || v2.badge !== "TAINT-BLOCK") process.exit(1);
+            console.log("WASM CI OK:", v1.badge, v2.badge);
+          '

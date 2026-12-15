@@ -1,6 +1,9 @@
 # Freewill
 
-Privacy-preserving, IFC-gated macOS voice & screen computer-use agent built by combining:
+[![CI](https://github.com/Epistetechnician/freewill/actions/workflows/ci.yml/badge.svg)](https://github.com/Epistetechnician/freewill/actions/workflows/ci.yml)
+[![PQ-WASM Verifier](https://img.shields.io/badge/PQ--WASM_Verifier-Live-38d39f)](https://epistetechnician.github.io/freewill/)
+
+Privacy-preserving, IFC-gated voice & screen computer-use agent (macOS SwiftUI shell + cross-platform Rust client for macOS/Linux/Windows) built by combining:
 
 - **Freefall's MIT SwiftUI macOS shell (`app/`)** — ScreenCaptureKit capture, Accessibility/CGEvent executor, push-to-talk voice, companion pill, and double-`Esc` kill switch (original Python brain omitted; original MIT license preserved in `LICENSE-FREEFALL`).
 - **`freewill-bridge` (`crates/freewill-bridge/`)** — `#![forbid(unsafe_code)]` Rust bridge on `ws://127.0.0.1:7435/v1/session` that mediates every voice, screen, and OS command between `FreefallApp`, your model proxy, and `abzu-broker` (`127.0.0.1:7420`).
