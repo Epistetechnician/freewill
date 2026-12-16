@@ -268,17 +268,18 @@ async fn plan_and_gate(
         .map(|l| redactor.restore(l))
         .collect();
 
-    let gated_actions: Vec<GateReceipt> = raw_commands
-        .iter()
-        .map(|cmd| {
-            evaluate_action(&ProposedAction {
-                command: cmd.clone(),
-                target_app: req.target_app.clone(),
-                taint: req.taint,
-                user_confirmed: false,
-            })
-        })
-        .collect();
+    let mut gated_actions = Vec::with_capacity(raw_commands.len());
+    for cmd in &raw_commands {
+        let action = ProposedAction {
+            command: cmd.clone(),
+            target_app: req.target_app.clone(),
+            taint: req.taint,
+            user_confirmed: false,
+        };
+        let receipt = evaluate_action(&action);
+        journal_to_abzu(&state, &action, &receipt).await;
+        gated_actions.push(receipt);
+    }
 
     Ok(Json(PlanResponse {
         model: req.model,
