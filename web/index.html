@@ -3,72 +3,404 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Freewill — Abzu PQ-WASM Receipt & Dual-Lattice IFC Verifier</title>
+  <title>Freewill — Cryptographic Receipt &amp; VPP Verifier</title>
   <style>
-    :root { color-scheme: dark; --bg: #0b0d12; --card: #131722; --border: #232a3b; --fg: #e7ecf7; --muted: #8b95ad; --ok: #38d39f; --bad: #ff647c; --accent: #7aa2ff; }
+    :root {
+      --paper: #f5f4ef;
+      --surface: #ffffff;
+      --ink: #141413;
+      --muted: #62605a;
+      --rule: #dcd9d0;
+      --rule-strong: #141413;
+      --ok: #126140;
+      --ok-bg: #eaf5ef;
+      --bad: #a61c1c;
+      --bad-bg: #fbeceb;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); color: var(--fg); padding: 28px; max-width: 960px; margin-inline: auto; line-height: 1.5; }
-    h1 { margin: 0 0 6px; font-size: 20px; }
-    p.sub { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    button { background: var(--accent); color: #08101f; border: 0; padding: 8px 14px; border-radius: 7px; font: inherit; font-weight: 700; cursor: pointer; }
-    button.secondary { background: #1e2536; color: var(--fg); border: 1px solid var(--border); }
-    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
-    .pill.ok { background: rgba(56,211,159,.15); color: var(--ok); }
-    .pill.bad { background: rgba(255,100,124,.15); color: var(--bad); }
-    pre { margin: 10px 0 0; padding: 12px; background: #090b10; border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; font-size: 12px; color: #c9d5ee; }
-    .receipt { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+    html, body { margin: 0; padding: 0; background: var(--paper); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+    a:hover { opacity: 0.7; }
+
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 36px 24px 72px; }
+
+    header {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 28px;
+      padding-bottom: 24px;
+      border-bottom: 2px solid var(--rule-strong);
+      align-items: end;
+    }
+    @media (max-width: 780px) { header { grid-template-columns: 1fr; } }
+
+    .kicker {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 30px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.1;
+    }
+    .lede {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--muted);
+      max-width: 56ch;
+    }
+
+    .meta-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .meta-table td {
+      padding: 5px 0;
+      border-top: 1px solid var(--rule);
+      vertical-align: top;
+    }
+    .meta-table tr:first-child td { border-top: 0; }
+    .meta-table td:first-child { color: var(--muted); width: 42%; text-transform: uppercase; letter-spacing: 0.04em; }
+    .meta-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 0;
+      border-bottom: 1px solid var(--rule);
+    }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      appearance: none;
+      border: 1px solid var(--rule-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 8px 13px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    button:hover { background: var(--ink); color: var(--surface); }
+    button.primary { background: var(--ink); color: var(--surface); }
+    button.primary:hover { background: #2c2c2a; }
+
+    .runtime-tag {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+    }
+    .dot { width: 7px; height: 7px; background: var(--muted); display: inline-block; }
+    .dot.ready { background: var(--ok); }
+
+    section { margin-top: 32px; }
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid var(--rule-strong);
+      padding-bottom: 8px;
+      margin-bottom: 14px;
+    }
+    .sec-head h2 {
+      margin: 0;
+      font-size: 13px;
+      font-family: var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-weight: 600;
+    }
+    .sec-head span {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      border: 1px solid var(--rule);
+      background: var(--surface);
+    }
+    @media (max-width: 820px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
+    .metric {
+      padding: 14px 16px;
+      border-right: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+    }
+    .metric:last-child { border-right: 0; }
+    .metric .label {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .metric .val {
+      font-family: var(--mono);
+      font-size: 18px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    .metric .sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .gauge-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-top: 0;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .gauge-track {
+      flex: 1;
+      height: 6px;
+      background: #e9e6dd;
+      position: relative;
+      overflow: hidden;
+    }
+    .gauge-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--ok);
+      transition: width 0.25s ease, background 0.2s ease;
+    }
+    .gauge-fill.alert { background: var(--bad); }
+
+    .ledger {
+      border: 1px solid var(--rule);
+      background: var(--surface);
+    }
+    .entry {
+      padding: 16px 18px;
+      border-top: 1px solid var(--rule);
+    }
+    .entry:first-child { border-top: 0; }
+    .entry-top {
+      display: grid;
+      grid-template-columns: 88px 1fr auto;
+      gap: 14px;
+      align-items: baseline;
+    }
+    @media (max-width: 720px) { .entry-top { grid-template-columns: 1fr; gap: 8px; } }
+
+    .stamp {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      padding: 3px 7px;
+      text-align: center;
+      border: 1px solid currentColor;
+      display: inline-block;
+      width: fit-content;
+    }
+    .stamp.ok { color: var(--ok); background: var(--ok-bg); }
+    .stamp.bad { color: var(--bad); background: var(--bad-bg); }
+
+    .cmd-line {
+      font-family: var(--mono);
+      font-size: 13.5px;
+      font-weight: 500;
+      word-break: break-word;
+    }
+    .cmd-app { color: var(--muted); margin-right: 8px; }
+    .proof-tags {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .ptag {
+      padding: 2px 7px;
+      border: 1px solid var(--rule);
+      color: var(--ink);
+      background: var(--paper);
+    }
+    .ptag.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+    .ptag.bad { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+
+    .entry-meta {
+      margin-top: 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    details { margin-top: 10px; }
+    summary {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    pre {
+      margin: 8px 0 0;
+      padding: 12px 14px;
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      overflow-x: auto;
+      color: var(--ink);
+    }
+
+    footer {
+      margin-top: 40px;
+      padding-top: 16px;
+      border-top: 1px solid var(--rule);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+    }
   </style>
 </head>
 <body>
-  <h1>Freewill — Zero-Trust Abzu PQ-WASM Verifier</h1>
-  <p class="sub">Runs <code>abzu_wasm.wasm</code> client-side in your browser to evaluate Dual-Lattice IFC (<code>WASMV-OK</code> vs <code>TAINT-BLOCK</code>) over chain-bound <code>AbzuHotFrame</code> packets and sign receipts with hash-based <code>XMSS-16 / WOTS</code>. <a href="https://github.com/Epistetechnician/freewill" style="color:var(--accent)">GitHub →</a></p>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="kicker">Freewill / Client-Side Verification Console</div>
+        <h1>Dual-Lattice IFC &amp; VPP Verifier</h1>
+        <p class="lede">
+          Executes <code>abzu_wasm.wasm</code> locally in your browser to independently verify
+          Dual-Lattice information-flow verdicts (<code>WASMV-OK</code> vs <code>TAINT-BLOCK</code>),
+          hash-based <code>XMSS-16/WOTS</code> action receipts, and VPP censored top-<em>K</em>
+          closed-API supermartingale bounds. No telemetry leaves this page.
+        </p>
+      </div>
+      <table class="meta-table">
+        <tr><td>WASM Module</td><td id="mCrate">loading…</td></tr>
+        <tr><td>Signature Suites</td><td id="mSigs">—</td></tr>
+        <tr><td>PQ KEM</td><td id="mKem">—</td></tr>
+        <tr><td>Shock Floor</td><td id="mFloor">—</td></tr>
+        <tr><td>Source</td><td><a href="https://github.com/Epistetechnician/freewill">Epistetechnician/freewill</a></td></tr>
+      </table>
+    </header>
 
-  <div class="card">
-    <div class="row">
-      <span id="wasmStatus" class="pill">Loading abzu_wasm.wasm...</span>
-      <button id="btnDemo">Verify Sample Prompt-Injection Block</button>
-      <button id="btnVppDemo" class="secondary">Simulate VPP Model Downgrade</button>
-      <button id="btnFetch" class="secondary">Fetch Live Bridge Receipts (:7435)</button>
+    <div class="toolbar">
+      <div class="btn-group">
+        <button id="btnDemo" class="primary">Verify Prompt-Injection Receipts</button>
+        <button id="btnVppDemo">Simulate VPP Model Downgrade</button>
+        <button id="btnVppOk">Simulate Frontier Baseline</button>
+        <button id="btnFetch">Fetch Live Bridge (:7435)</button>
+      </div>
+      <span class="runtime-tag"><span id="wasmDot" class="dot"></span><span id="wasmStatus">Loading abzu_wasm.wasm…</span></span>
     </div>
-    <pre id="caps">Initializing WASM...</pre>
-  </div>
 
-  <div class="card">
-    <div class="row">
-      <strong>VPP Closed-API Integrity (Censored Top-K Supermartingale)</strong>
-      <span id="vppBadge" class="pill">IDLE</span>
-    </div>
-    <pre id="vppBox">Click "Simulate VPP Model Downgrade" or fetch live bridge receipts (:7435/v1/receipts) to inspect the anytime-valid e-process &amp; Merkle Sum Tree root.</pre>
-  </div>
+    <section>
+      <div class="sec-head">
+        <h2>01 / Closed-API Model Integrity (VPP Supermartingale)</h2>
+        <span>NLL_lb = −ln(min(q_(K), 1 − Σ q_(j))) · Ville α = 0.05 (E ≥ 20)</span>
+      </div>
+      <div class="metrics">
+        <div class="metric">
+          <div class="label">Status</div>
+          <div class="val" id="vStatus">IDLE</div>
+          <div class="sub" id="vMode">awaiting audit</div>
+        </div>
+        <div class="metric">
+          <div class="label">E-Value</div>
+          <div class="val" id="vEval">1.000</div>
+          <div class="sub">threshold: 20.00</div>
+        </div>
+        <div class="metric">
+          <div class="label">Tokens Audited</div>
+          <div class="val" id="vTokens">0</div>
+          <div class="sub" id="vCensored">0 censored</div>
+        </div>
+        <div class="metric">
+          <div class="label">Mean NLL LB</div>
+          <div class="val" id="vNll">0.000</div>
+          <div class="sub">baseline μ₀: 1.80</div>
+        </div>
+        <div class="metric">
+          <div class="label">Merkle Sum Root</div>
+          <div class="val" id="vRoot" style="font-size:13.5px;padding-top:3px;">—</div>
+          <div class="sub">BLAKE3 commitment</div>
+        </div>
+      </div>
+      <div class="gauge-row">
+        <span>E-PROCESS (0 → 20.0)</span>
+        <div class="gauge-track"><div id="vGauge" class="gauge-fill"></div></div>
+        <span id="vGaugeLabel">0%</span>
+      </div>
+    </section>
 
-  <div class="card">
-    <strong>Verified Action Receipts</strong>
-    <div id="receipts"><p class="sub">Click a button above to verify receipts inside <code>abzu_wasm.wasm</code>.</p></div>
+    <section>
+      <div class="sec-head">
+        <h2>02 / Action Receipt Ledger (abzu_wasm.wasm)</h2>
+        <span id="ledgerCount">0 receipts verified</span>
+      </div>
+      <div id="receipts" class="ledger"></div>
+    </section>
+
+    <footer>
+      <span>Execution: 100% browser-local WebAssembly (zero server trust)</span>
+      <span>Bridge endpoint: <code>http://127.0.0.1:7435/v1/receipts</code></span>
+    </footer>
   </div>
 
   <script type="module">
     import { loadEdgeWasm, randomBytesHex } from "./abzu-edge-pq/index.mjs";
 
     const wasmStatus = document.getElementById("wasmStatus");
-    const capsEl = document.getElementById("caps");
+    const wasmDot = document.getElementById("wasmDot");
     const receiptsEl = document.getElementById("receipts");
+    const ledgerCount = document.getElementById("ledgerCount");
 
     const wasm = await loadEdgeWasm("./abzu-edge-pq/abzu_wasm.wasm");
     const caps = wasm.capabilities();
-    wasmStatus.textContent = "abzu_wasm.wasm READY";
-    wasmStatus.classList.add("ok");
-    capsEl.textContent = JSON.stringify({
-      crate_version: caps.crate_version,
-      sig_suites: caps.sig_suites,
-      kem_suites: caps.kem_suites,
-      shock_floors: caps.shock_floors,
-      stark_verifier: caps.edge_transcriber?.stark_verifier,
-    }, null, 2);
+
+    wasmStatus.textContent = `abzu_wasm.wasm v${caps.crate_version || "1.0.0"} ready`;
+    wasmDot.classList.add("ready");
+    document.getElementById("mCrate").textContent = `abzu-wasm ${caps.crate_version || "1.0.0"}`;
+    document.getElementById("mSigs").textContent = (caps.sig_suites || []).join(" · ");
+    document.getElementById("mKem").textContent = (caps.kem_suites || [])[0] || "ML-KEM-1024";
+    document.getElementById("mFloor").textContent = (caps.shock_floors || []).slice(-1)[0] || "InfoTheoreticOtp";
 
     const epochSecretHex = randomBytesHex(32);
     let slotId = 1;
+    let verifiedTotal = 0;
 
     function digestToM31(hex64) {
       const clean = (hex64 || "").padEnd(64, "0").slice(0, 64);
@@ -78,6 +410,10 @@
         out.push(word % 2147483647);
       }
       return out;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
     function verifyInWasm(receipt) {
@@ -129,34 +465,73 @@
 
     function renderReceipt(r) {
       const proof = verifyInWasm(r);
+      verifiedTotal++;
+      ledgerCount.textContent = `${verifiedTotal} receipt${verifiedTotal === 1 ? "" : "s"} verified in WASM`;
+
       const isDeny = r.verdict === "deny";
       const badge = proof.verified?.badge || "ERR";
       const expectedMatch = isDeny ? badge === "TAINT-BLOCK" : badge === "WASMV-OK";
       const wotsOk = proof.wots?.ok === true;
+      const digestShort = (r.receipt_blake3 || "").slice(0, 16) + "…";
+
       const div = document.createElement("div");
-      div.className = "receipt";
+      div.className = "entry";
       div.innerHTML = `
-        <div class="row">
-          <span class="pill ${isDeny ? "bad" : "ok"}">${String(r.verdict || "unknown").toUpperCase()}</span>
-          <span class="pill ${expectedMatch ? "ok" : "bad"}">WASM IFC: ${badge}</span>
-          <span class="pill ${wotsOk ? "ok" : "bad"}">Hash XMSS/WOTS: ${proof.wots?.badge || "ERR"}</span>
-          <code>${r.target_app || "macos"} — ${r.command}</code>
+        <div class="entry-top">
+          <span class="stamp ${isDeny ? "bad" : "ok"}">${escapeHtml(String(r.verdict || "unknown").toUpperCase())}</span>
+          <div class="cmd-line"><span class="cmd-app">${escapeHtml(r.target_app || "os")}</span>${escapeHtml(r.command)}</div>
+          <div class="proof-tags">
+            <span class="ptag ${expectedMatch ? "ok" : "bad"}">IFC: ${escapeHtml(badge)}</span>
+            <span class="ptag ${wotsOk ? "ok" : "bad"}">${escapeHtml(proof.wots?.badge || "WOTS-ERR")}</span>
+          </div>
         </div>
-        <pre>${JSON.stringify({
-          taint: r.taint,
-          action_tier: r.action_tier,
-          reason: r.reason,
-          receipt_blake3: r.receipt_blake3,
-          wasm_ifc_badge: badge,
-          wasm_error: proof.verified?.error || null,
-          xmss_root_m31: proof.wots?.xmss_root,
-        }, null, 2)}</pre>
+        <div class="entry-meta">
+          <span>taint: ${escapeHtml(r.taint)}</span>
+          <span>tier: ${escapeHtml(r.action_tier)}</span>
+          <span>blake3: ${escapeHtml(digestShort)}</span>
+          <span>${escapeHtml(proof.verified?.error || r.reason || "")}</span>
+        </div>
+        <details>
+          <summary>Inspect cryptographic transcript</summary>
+          <pre>${escapeHtml(JSON.stringify({
+            taint: r.taint,
+            action_tier: r.action_tier,
+            reason: r.reason,
+            receipt_blake3: r.receipt_blake3,
+            wasm_ifc_badge: badge,
+            wasm_error: proof.verified?.error || null,
+            xmss_root_m31: proof.wots?.xmss_root,
+          }, null, 2))}</pre>
+        </details>
       `;
       receiptsEl.prepend(div);
     }
 
-    document.getElementById("btnDemo").addEventListener("click", () => {
+    function renderVpp(vpp) {
+      if (!vpp) return;
+      const thresh = vpp.alert_threshold || 20.0;
+      const eVal = Number(vpp.e_value || 0);
+      const alert = vpp.status === "alert_downgrade" || eVal >= thresh;
+      const statusEl = document.getElementById("vStatus");
+      statusEl.textContent = alert ? "ALERT" : (vpp.status === "idle" ? "IDLE" : "FRONTIER OK");
+      statusEl.style.color = alert ? "var(--bad)" : (vpp.status === "idle" ? "var(--muted)" : "var(--ok)");
+      document.getElementById("vMode").textContent = vpp.mode || (alert ? "downgrade detected" : "within frontier bound");
+      document.getElementById("vEval").textContent = eVal.toFixed(3);
+      document.getElementById("vTokens").textContent = String(vpp.tokens_audited ?? 0);
+      document.getElementById("vCensored").textContent = `${vpp.censored_tokens ?? 0} censored`;
+      document.getElementById("vNll").textContent = Number(vpp.mean_nll_lb || 0).toFixed(3);
+      document.getElementById("vRoot").textContent = (vpp.merkle_sum_root || "—").slice(0, 14) + (vpp.merkle_sum_root ? "…" : "");
+
+      const pct = Math.min(100, Math.round((eVal / thresh) * 100));
+      const gauge = document.getElementById("vGauge");
+      gauge.style.width = `${pct}%`;
+      gauge.classList.toggle("alert", alert);
+      document.getElementById("vGaugeLabel").textContent = alert ? `EXCEEDED (${eVal.toFixed(1)} / ${thresh})` : `${pct}%`;
+    }
+
+    function runSampleReceipts() {
       receiptsEl.innerHTML = "";
+      verifiedTotal = 0;
       renderReceipt({
         command: "scroll down 3",
         target_app: "com.apple.Safari",
@@ -175,41 +550,48 @@
         reason: "IFC violation: untrusted screen taint cannot escalate to privileged OS action",
         receipt_blake3: "2216a78b6c50d003f1e2d3c4b5a69788796a5b4c3d2e1f001122334455667788",
       });
-    });
-
-    const vppBadge = document.getElementById("vppBadge");
-    const vppBox = document.getElementById("vppBox");
-
-    function renderVpp(vpp) {
-      if (!vpp) return;
-      const alert = vpp.status === "alert_downgrade" || (vpp.e_value >= (vpp.alert_threshold || 20));
-      vppBadge.textContent = alert ? "VPP-DOWNGRADE-ALERT" : (vpp.status === "idle" ? "IDLE" : "VPP-FRONTIER-OK");
-      vppBadge.className = "pill " + (alert ? "bad" : (vpp.status === "idle" ? "" : "ok"));
-      vppBox.textContent = JSON.stringify(vpp, null, 2);
     }
 
-    document.getElementById("btnVppDemo").addEventListener("click", () => {
-      // Exact censored top-K tail lower bound: NLL_lb = -ln(min(q_(K), 1 - sum q_(j)))
-      const q = [0.70, 0.299];
-      const residual = Math.max(1 - q.reduce((a, b) => a + b, 0), 1e-12);
-      const tailUb = Math.min(Math.min(...q), residual);
-      const nllLb = Math.min(12, Math.max(0, -Math.log(tailUb)));
+    function simulateVpp(downgrade) {
       const lambda = 0.15, mu0 = 1.8, pen = (lambda * lambda * 144) / 8;
-      let logE = 0;
-      for (let i = 0; i < 16; i++) logE += lambda * (nllLb - mu0) - pen;
+      let logE = 0, sumNll = 0, tokens = 16, censored = 0;
+      if (downgrade) {
+        const q = [0.70, 0.299];
+        const residual = Math.max(1 - q.reduce((a, b) => a + b, 0), 1e-12);
+        const tailUb = Math.min(Math.min(...q), residual);
+        const nllLb = Math.min(12, Math.max(0, -Math.log(tailUb)));
+        censored = tokens;
+        for (let i = 0; i < tokens; i++) {
+          sumNll += nllLb;
+          logE += lambda * (nllLb - mu0) - pen;
+        }
+      } else {
+        tokens = 12;
+        const nllLb = 0.2;
+        for (let i = 0; i < tokens; i++) {
+          sumNll += nllLb;
+          logE += lambda * (nllLb - mu0) - pen;
+        }
+      }
       const eVal = Math.exp(Math.min(50, logE));
       renderVpp({
-        mode: "browser-simulation (censored top-K tail supermartingale)",
-        tokens_audited: 16,
-        censored_tokens: 16,
-        tail_prob_upper_bound: Number(tailUb.toFixed(6)),
-        mean_nll_lb: Number(nllLb.toFixed(4)),
+        mode: downgrade ? "simulated downgrade (censored top-K)" : "simulated frontier baseline",
+        tokens_audited: tokens,
+        censored_tokens: censored,
+        mean_nll_lb: sumNll / tokens,
         baseline_nll: mu0,
-        e_value: Number(eVal.toFixed(2)),
+        e_value: eVal,
         alert_threshold: 20.0,
         status: eVal >= 20.0 ? "alert_downgrade" : "ok",
+        merkle_sum_root: downgrade
+          ? "9edec6032346e9ac4b10f8c2d9a1e3f4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0"
+          : "ad00447d8bb4c6591a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7081",
       });
-    });
+    }
+
+    document.getElementById("btnDemo").addEventListener("click", runSampleReceipts);
+    document.getElementById("btnVppDemo").addEventListener("click", () => simulateVpp(true));
+    document.getElementById("btnVppOk").addEventListener("click", () => simulateVpp(false));
 
     document.getElementById("btnFetch").addEventListener("click", async () => {
       try {
@@ -217,15 +599,21 @@
         const data = await res.json();
         renderVpp(data.vpp);
         receiptsEl.innerHTML = "";
+        verifiedTotal = 0;
         if (!data.receipts || data.receipts.length === 0) {
-          receiptsEl.innerHTML = '<p class="sub">No receipts recorded yet on :7435. Run a command in FreefallApp first.</p>';
+          receiptsEl.innerHTML = '<div class="entry"><span class="cmd-app">No receipts recorded yet on :7435. Run a command in FreefallApp or freewill-agent first.</span></div>';
+          ledgerCount.textContent = "0 receipts verified";
           return;
         }
         data.receipts.forEach(renderReceipt);
       } catch (err) {
-        receiptsEl.innerHTML = `<pre>Could not reach http://127.0.0.1:7435/v1/receipts: ${err}</pre>`;
+        receiptsEl.innerHTML = `<div class="entry"><span class="cmd-app">Could not reach http://127.0.0.1:7435/v1/receipts (${escapeHtml(err)})</span></div>`;
       }
     });
+
+    // Auto-verify sample receipts + frontier VPP on load so the ledger is live immediately.
+    runSampleReceipts();
+    simulateVpp(false);
   </script>
 </body>
 </html>
