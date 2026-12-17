@@ -261,6 +261,142 @@
       flex-wrap: wrap;
       gap: 18px;
     }
+
+    .vpp2-panel {
+      border: 1px solid var(--rule);
+      background: var(--surface);
+    }
+    .vpp2-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--rule);
+      background: var(--paper);
+    }
+    .vpp2-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink);
+      cursor: pointer;
+      user-select: none;
+    }
+    .vpp2-toggle input { accent-color: var(--ink); }
+    .vpp2-file-label {
+      border: 1px solid var(--rule-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 8px 13px;
+      cursor: pointer;
+      display: inline-block;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .vpp2-file-label:hover { background: var(--ink); color: var(--surface); }
+    .vpp2-file-label input { display: none; }
+    .vpp2-verdict {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--rule);
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .vpp2-verdict-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .vpp2-digest {
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .axes-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-bottom: 1px solid var(--rule);
+    }
+    @media (max-width: 900px) { .axes-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 560px) { .axes-grid { grid-template-columns: 1fr; } }
+    .axis-card {
+      padding: 14px 16px;
+      border-right: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .axis-card:nth-child(4n) { border-right: 0; }
+    .axis-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .axis-val {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .axis-err {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--bad);
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .axis-sha {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: auto;
+      padding-top: 4px;
+    }
+    .vpp2-input-wrap {
+      padding: 14px 16px;
+    }
+    .vpp2-textarea {
+      width: 100%;
+      min-height: 168px;
+      padding: 12px 14px;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    .vpp2-textarea:focus { outline: 1px solid var(--rule-strong); }
+    .vpp2-errors {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--bad);
+      background: var(--bad-bg);
+      color: var(--bad);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      display: none;
+    }
     details { margin-top: 10px; }
     summary {
       font-family: var(--mono);
@@ -302,10 +438,11 @@
         <div class="kicker">Freewill / Client-Side Verification Console</div>
         <h1>Dual-Lattice IFC &amp; VPP Verifier</h1>
         <p class="lede">
-          Executes <code>abzu_wasm.wasm</code> locally in your browser to independently verify
+          Executes <code>abzu_wasm.wasm</code> and WebCrypto SHA-256 locally in your browser to independently verify
           Dual-Lattice information-flow verdicts (<code>WASMV-OK</code> vs <code>TAINT-BLOCK</code>),
-          hash-based <code>XMSS-16/WOTS</code> action receipts, and VPP censored top-<em>K</em>
-          closed-API supermartingale bounds. No telemetry leaves this page.
+          hash-based <code>XMSS-16/WOTS</code> action receipts, VPP censored top-<em>K</em>
+          supermartingale bounds, and <code>VPP v2</code> (<code>vpp.multi_metric.v1</code>) 4-axis frontier pacing receipts.
+          No telemetry leaves this page.
         </p>
       </div>
       <table class="meta-table">
@@ -374,6 +511,47 @@
       <div id="receipts" class="ledger"></div>
     </section>
 
+    <section>
+      <div class="sec-head">
+        <h2>03 / VPP v2 Multi-Metric Frontier Pacing (vpp.multi_metric.v1)</h2>
+        <span>WebCrypto SHA-256 · 4 Fail-Closed Axes · HashPqai Post-ECDLP Floor</span>
+      </div>
+      <div class="vpp2-panel">
+        <div class="vpp2-bar">
+          <div class="btn-group">
+            <button id="btnVpp2Verify" class="primary">Verify VPP v2 Receipt</button>
+            <button id="btnVpp2Sample">Load Verified Sample</button>
+            <button id="btnVpp2Tamper">Tamper Axis 1</button>
+            <button id="btnVpp2Downgrade">Downgrade T0_CLASSICAL</button>
+            <button id="btnVpp2Sorry">Inject Lean sorry</button>
+            <label class="vpp2-file-label">Load .json<input id="vpp2FileInput" type="file" accept=".json,application/json" /></label>
+          </div>
+          <label class="vpp2-toggle">
+            <input id="vpp2HashFloor" type="checkbox" checked />
+            Enforce HashPqai Rank-2 Floor
+          </label>
+        </div>
+
+        <div class="vpp2-verdict">
+          <div class="vpp2-verdict-left">
+            <span id="vpp2Stamp" class="stamp">PENDING</span>
+            <strong id="vpp2Headline" style="font-weight:600;">Awaiting vpp.multi_metric.v1 receipt</strong>
+          </div>
+          <div class="proof-tags">
+            <span id="vpp2ShaTag" class="ptag">SHA-256: —</span>
+            <span id="vpp2WasmTag" class="ptag">HashPqai Frame: —</span>
+          </div>
+        </div>
+
+        <div id="vpp2Axes" class="axes-grid"></div>
+
+        <div class="vpp2-input-wrap">
+          <textarea id="vpp2Input" class="vpp2-textarea" spellcheck="false" aria-label="VPP v2 multi-metric JSON receipt"></textarea>
+          <div id="vpp2Errors" class="vpp2-errors"></div>
+        </div>
+      </div>
+    </section>
+
     <footer>
       <span>Execution: 100% browser-local WebAssembly (zero server trust)</span>
       <span>Bridge endpoint: <code>http://127.0.0.1:7435/v1/receipts</code></span>
@@ -382,6 +560,11 @@
 
   <script type="module">
     import { loadEdgeWasm, randomBytesHex } from "./abzu-edge-pq/index.mjs";
+    import {
+      SAMPLE_VPP_V2_RECEIPT,
+      computeVppMultiMetricDigests,
+      verifyVppMultiMetricReceipt,
+    } from "./vpp-v2-verifier.mjs";
 
     const wasmStatus = document.getElementById("wasmStatus");
     const wasmDot = document.getElementById("wasmDot");
@@ -611,9 +794,162 @@
       }
     });
 
-    // Auto-verify sample receipts + frontier VPP on load so the ledger is live immediately.
+    const vpp2Input = document.getElementById("vpp2Input");
+    const vpp2HashFloor = document.getElementById("vpp2HashFloor");
+    const vpp2Stamp = document.getElementById("vpp2Stamp");
+    const vpp2Headline = document.getElementById("vpp2Headline");
+    const vpp2ShaTag = document.getElementById("vpp2ShaTag");
+    const vpp2WasmTag = document.getElementById("vpp2WasmTag");
+    const vpp2Axes = document.getElementById("vpp2Axes");
+    const vpp2Errors = document.getElementById("vpp2Errors");
+
+    function bindVpp2InWasm(canonicalSha256, isOk) {
+      if (!isOk || !/^[0-9a-f]{64}$/.test(canonicalSha256)) {
+        return { ok: false, badge: "REJECTED" };
+      }
+      const sealed = wasm.sealHotFrame({
+        epoch_root_secret_hex: epochSecretHex,
+        tier: "HashPqai",
+        epoch_id: 1,
+        next_tx_seq: 1,
+        prev_chain_bind_hex: "00".repeat(8),
+        taint: {
+          integrity: "Trusted",
+          confidentiality: "Internal",
+          origins: ["vpp.multi_metric.v1"],
+          declassified_bits: 0,
+        },
+        effect: "Pure",
+        plaintext_hex: canonicalSha256,
+      });
+      if (!sealed.ok) return { ok: false, badge: sealed.badge || "SEAL-ERR" };
+      return wasm.verifyHotFrame({
+        epoch_root_secret_hex: epochSecretHex,
+        floor: "HashPqai",
+        expected_epoch: 1,
+        last_seq: 0,
+        prev_chain_bind_hex: "00".repeat(8),
+        frame_hex: sealed.report.frame_hex,
+        max_integrity: "Declassified",
+        sink_confidentiality: "Internal",
+      });
+    }
+
+    async function runVpp2Verify() {
+      let parsed;
+      try {
+        parsed = JSON.parse(vpp2Input.value);
+      } catch (err) {
+        vpp2Stamp.className = "stamp bad";
+        vpp2Stamp.textContent = "PARSE ERR";
+        vpp2Headline.textContent = "Invalid JSON receipt";
+        vpp2ShaTag.className = "ptag bad";
+        vpp2ShaTag.textContent = "SHA-256: —";
+        vpp2WasmTag.className = "ptag bad";
+        vpp2WasmTag.textContent = "HashPqai Frame: BLOCKED";
+        vpp2Axes.innerHTML = "";
+        vpp2Errors.style.display = "block";
+        vpp2Errors.textContent = `JSON parse error: ${err.message}`;
+        return;
+      }
+
+      const res = await verifyVppMultiMetricReceipt(parsed, {
+        requireHashPqaiFloor: vpp2HashFloor.checked,
+      });
+      const wasmFrame = bindVpp2InWasm(res.computedCanonicalSha256, res.ok);
+
+      vpp2Stamp.className = `stamp ${res.ok ? "ok" : "bad"}`;
+      vpp2Stamp.textContent = res.ok ? "VERIFIED" : "REJECTED";
+      vpp2Headline.textContent = res.ok
+        ? `${res.model || "model"} · all 4 axes & canonical SHA-256 verified`
+        : `${res.model || "receipt"} · fail-closed rejection (${res.errors.length} violation${res.errors.length === 1 ? "" : "s"})`;
+
+      const shortSha = res.computedCanonicalSha256
+        ? `${res.computedCanonicalSha256.slice(0, 16)}…`
+        : "—";
+      vpp2ShaTag.className = `ptag ${res.canonicalMatch ? "ok" : "bad"}`;
+      vpp2ShaTag.textContent = `SHA-256: ${shortSha}`;
+
+      const wasmOk = res.ok && wasmFrame.ok && wasmFrame.badge === "WASMV-OK";
+      vpp2WasmTag.className = `ptag ${wasmOk ? "ok" : "bad"}`;
+      vpp2WasmTag.textContent = `HashPqai Frame: ${wasmOk ? wasmFrame.badge : "BLOCKED"}`;
+
+      vpp2Axes.innerHTML = res.axes
+        .map(
+          (ax) => `
+          <div class="axis-card">
+            <div class="axis-head">
+              <span>${escapeHtml(ax.title)}</span>
+              <span class="stamp ${ax.ok ? "ok" : "bad"}">${ax.ok ? "PASS" : "FAIL"}</span>
+            </div>
+            <div class="axis-val">${escapeHtml(ax.summary)}</div>
+            ${ax.error ? `<div class="axis-err">${escapeHtml(ax.error)}</div>` : ""}
+            <div class="axis-sha">sha256: ${escapeHtml(ax.digestSha256 ? ax.digestSha256.slice(0, 16) + "…" : "—")}</div>
+          </div>
+        `,
+        )
+        .join("");
+
+      if (res.errors.length > 0) {
+        vpp2Errors.style.display = "block";
+        vpp2Errors.textContent = res.errors.join("\n");
+      } else {
+        vpp2Errors.style.display = "none";
+        vpp2Errors.textContent = "";
+      }
+    }
+
+    function loadVpp2Sample() {
+      vpp2Input.value = JSON.stringify(SAMPLE_VPP_V2_RECEIPT, null, 2);
+      runVpp2Verify();
+    }
+
+    document.getElementById("btnVpp2Verify").addEventListener("click", runVpp2Verify);
+    document.getElementById("btnVpp2Sample").addEventListener("click", loadVpp2Sample);
+    vpp2HashFloor.addEventListener("change", runVpp2Verify);
+
+    document.getElementById("btnVpp2Tamper").addEventListener("click", () => {
+      const tampered = structuredClone(SAMPLE_VPP_V2_RECEIPT);
+      tampered.axis1_pretraining_loss.bits_per_byte_micro += 1;
+      vpp2Input.value = JSON.stringify(tampered, null, 2);
+      runVpp2Verify();
+    });
+
+    document.getElementById("btnVpp2Downgrade").addEventListener("click", async () => {
+      const bad = structuredClone(SAMPLE_VPP_V2_RECEIPT);
+      bad.axis4_pq_custody_floor.custody_tier = "T0_CLASSICAL";
+      bad.axis4_pq_custody_floor.minimum_pq_tier = "T0_CLASSICAL";
+      bad.axis4_pq_custody_floor.allowed_tiers = ["T0_CLASSICAL"];
+      bad.axis4_pq_custody_floor.reject_t0_classical = false;
+      bad.axis4_pq_custody_floor.classical_ed25519_sufficient = true;
+      const digests = await computeVppMultiMetricDigests(bad);
+      bad.axis_digests = digests.axis_digests;
+      bad.canonical_sha256 = digests.canonical_sha256;
+      vpp2Input.value = JSON.stringify(bad, null, 2);
+      runVpp2Verify();
+    });
+
+    document.getElementById("btnVpp2Sorry").addEventListener("click", async () => {
+      const bad = structuredClone(SAMPLE_VPP_V2_RECEIPT);
+      bad.axis2_rl_capability.sorry_count = 1;
+      const digests = await computeVppMultiMetricDigests(bad);
+      bad.axis_digests = digests.axis_digests;
+      bad.canonical_sha256 = digests.canonical_sha256;
+      vpp2Input.value = JSON.stringify(bad, null, 2);
+      runVpp2Verify();
+    });
+
+    document.getElementById("vpp2FileInput").addEventListener("change", async (ev) => {
+      const f = ev.target.files?.[0];
+      if (!f) return;
+      vpp2Input.value = await f.text();
+      runVpp2Verify();
+    });
+
+    // Auto-verify sample receipts + frontier VPP + VPP v2 multi-metric on load.
     runSampleReceipts();
     simulateVpp(false);
+    loadVpp2Sample();
   </script>
 </body>
 </html>
